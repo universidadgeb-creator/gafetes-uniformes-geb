@@ -120,3 +120,13 @@ test('admin lee y escribe inventario, movimientos y pedidos; no-admin no', async
   await assertFails(setDoc(doc(colab, 'articulos', 'a2'), { costo: 1 }))
   await assertFails(getDocs(collection(colab, 'admins')))
 })
+
+test('fotos de uniformes (config/foto-*): solo administradores', async () => {
+  const admin = await hacerAdmin('admin1')
+  const foto = doc(admin, 'config', 'foto-abc')
+  await assertSucceeds(setDoc(foto, { imagen: 'data:image/jpeg;base64,AAAA' }))
+  await assertSucceeds(getDoc(foto))
+  const colab = env.authenticatedContext('colab1').firestore()
+  await assertFails(getDoc(doc(colab, 'config', 'foto-abc')))
+  await assertFails(setDoc(doc(colab, 'config', 'foto-abc'), { imagen: 'x' }))
+})

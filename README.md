@@ -20,6 +20,7 @@ Sistema de Capital Humano para controlar el inventario de **gafetes y uniformes*
 - **Pedidos:** bandeja de tickets con semáforo de tiempo. Al entregar, el sistema propone qué artículo y talla descontar, registra el costo y cierra el ticket.
 - **Inventario:** cada artículo (tipo, modelo/color, unidad de negocio, talla) con **real, deseado, diferencia, costo por pieza, costo del inventario y costo del faltante**. Alta de artículos con varias tallas, compras, conteo físico, importación y descarga en Excel.
 - **Gafetes por colaborador:** un renglón por colaborador con **sucursal, cantidad de gafetes (reposición) y nombre**; el primero cuenta como nuevo ingreso y los demás como reposición. No cuenta porta gafetes ni cordones. Alta manual o con la hoja *Gafetes* de la plantilla; si hay un gafete dado de alta por sucursal (columna *Unidad*), se usa el de su sucursal; se puede descontar o no del inventario.
+- **Foto del uniforme:** en Inventario, cada uniforme tiene su foto junto al nombre (botón *+ Foto*); al tocarla se ve en grande y se puede cambiar o quitar. Es una por prenda: la comparten todas sus tallas.
 - **Unir duplicados:** si un uniforme quedó dado de alta en varias versiones (por ejemplo "Playera coach / Hombre" y "Playera coach · Verde · Hombre"), Inventario lo avisa; eliges qué versión se queda, las demás se borran y sus entregas pasan a la elegida. Al importar, el sistema reconoce la misma prenda aunque cambie el nombre, el color o la unidad.
 - **Uniformes con color, género, rol y área:** cada artículo puede llevar color, género (Hombre/Mujer/Unisex), para qué rol(es) es y su área. En el formulario, al colaborador le salen como recomendados los de su rol o su área.
 - **Entregas y movimientos:** bitácora de entregas (a quién, sucursal, rol, área, nuevo ingreso o reposición, razón, quién lo pidió, costo), compras y ajustes. Registro directo de entregas (por ejemplo, el kit de inducción) y anulación con reversa de inventario.
@@ -49,6 +50,7 @@ Sistema de Capital Humano para controlar el inventario de **gafetes y uniformes*
 
 - Sitio estático (HTML + JavaScript, sin compilación) publicado con GitHub Pages desde `main`.
 - Datos en **Firebase** (proyecto `gafetes-uniformes-geb`, cuenta universidad@gebienestar.com.mx): Firestore + sesión anónima. Las reglas de seguridad (`firestore.rules`) hacen que los colaboradores solo puedan crear pedidos válidos y consultar los suyos; inventario, costos y movimientos solo los ven los admins.
+- Las fotos se comprimen en el navegador y se guardan en Firestore (`config/foto-<id>` miniatura y `config/foto-<id>-grande`), visibles solo para admins; no se usa Firebase Storage porque pide plan de pago.
 - Colecciones: `articulos`, `movimientos`, `pedidos`, `admins`, `publico/opciones` (lo que ve el formulario, sin costos).
 
 ## Para desarrollar

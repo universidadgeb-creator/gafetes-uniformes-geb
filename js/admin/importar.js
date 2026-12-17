@@ -287,8 +287,13 @@ export function planearUnion(duplicado, grupoElegido, { sumarReal = false } = {}
     area: base.area ?? null,
     grupo: elegida.grupo,
   }
+  // Se conserva la foto de la versión elegida; si no tiene, la de otra versión.
+  const conFoto = [...elegida.articulos, ...duplicado.versiones.flatMap((v) => v.articulos)].find((a) => a.fotoId)
+  if (conFoto) datos.fotoId = conFoto.fotoId
   const porTalla = new Map(elegida.articulos.map((a) => [String(a.talla ?? ''), a]))
-  const plan = { nombre: nombreArticulo(datos), adoptar: [], borrar: [], sumar: [] }
+  const plan = { nombre: nombreArticulo(datos), adoptar: [], borrar: [], sumar: [], foto: null }
+  const sinFoto = elegida.articulos.filter((a) => conFoto && a.fotoId !== conFoto.fotoId).map((a) => a.id)
+  if (sinFoto.length) plan.foto = { id: conFoto.fotoId, articulos: sinFoto }
   for (const v of duplicado.versiones) {
     if (v === elegida) continue
     for (const a of v.articulos) {
@@ -304,6 +309,13 @@ export function planearUnion(duplicado, grupoElegido, { sumarReal = false } = {}
     }
   }
   return plan
+}
+
+// Fotos que ya no usa nadie: `candidatas` que no tiene ningún artículo fuera de los `soltados`.
+export function fotosHuerfanas(articulos, candidatas, soltados = []) {
+  const fuera = new Set(soltados)
+  const enUso = new Set(articulos.filter((a) => !fuera.has(a.id)).map((a) => a.fotoId))
+  return [...new Set(candidatas)].filter((id) => id && !enUso.has(id))
 }
 
 // Empareja renglones del Excel con artículos existentes: por ID, por clave exacta, por clave sin color/género

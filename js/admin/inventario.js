@@ -13,7 +13,9 @@ import {
   registrarMovimientos,
   unirDuplicados,
 } from './datos.js'
+import { mensajeError } from '../firebase.js'
 import { articuloPorId, estado } from './estado.js'
+import { fotoDeGrupo, guardarFoto, leerGrande, leerMini, miniLista, quitarFoto } from './fotos.js'
 import {
   baseModelo,
   buscarDuplicados,
@@ -113,6 +115,8 @@ export function montar(el) {
       if (a === 'importar') dialogoImportar()
       if (a === 'excel') exportar()
       if (a === 'duplicados') dialogoDuplicados()
+      if (a === 'foto') dialogoFoto(b.dataset.grupo)
+      if (a === 'subir-foto') elegirFoto(b.dataset.grupo)
       if (a === 'gafete') dialogoGafete({ nombre: b.dataset.nombre, sucursal: b.dataset.sucursal })
       return
     }
@@ -158,7 +162,7 @@ export function actualizar() {
       grupoActual = a.grupo
       const hermanos = lista.filter((x) => x.grupo === a.grupo)
       const valor = hermanos.reduce((s, x) => s + Math.max(0, Number(x.real) || 0) * (Number(x.costo) || 0), 0)
-      filas += `<tr class="grupo-fila"><td colspan="9"><b>${h(nombreArticulo(a))}</b> <span class="tenue">· ${h(CATEGORIAS[a.categoria])}${a.area ? ` · Área: ${h(a.area)}` : ''}${a.rol ? ` · Para: ${h(a.rol)}` : ''} · ${h(a.unidad && a.unidad !== 'Todas' ? a.unidad : 'Todas las unidades')}${a.proveedor ? ` · ${h(a.proveedor)}` : ''} · ${dinero(valor)} en stock</span></td></tr>`
+      filas += `<tr class="grupo-fila"><td colspan="9"><div class="grupo-cab">${htmlFoto(a)}<div><b>${h(nombreArticulo(a))}</b> <span class="tenue">· ${h(CATEGORIAS[a.categoria])}${a.area ? ` · Área: ${h(a.area)}` : ''}${a.rol ? ` · Para: ${h(a.rol)}` : ''} · ${h(a.unidad && a.unidad !== 'Todas' ? a.unidad : 'Todas las unidades')}${a.proveedor ? ` · ${h(a.proveedor)}` : ''} · ${dinero(valor)} en stock</span></div></div></td></tr>`
     }
     const real = Number(a.real) || 0
     const deseado = Number(a.deseado) || 0
@@ -192,10 +196,93 @@ export function actualizar() {
       <thead><tr><th>Artículo / talla</th><th class="num">Real</th><th class="num">Deseado</th><th class="num">Diferencia</th><th class="num">Costo pieza</th><th class="num">Costo inventario</th><th class="num">Costo faltante</th><th>Estado</th><th></th></tr></thead>
       <tbody>${filas}</tbody>
       <tfoot><tr><td>Total (${lista.length})</td><td class="num">${numero(res.piezas)}</td><td class="num">${numero(res.deseadoPiezas)}</td><td class="num">${numero(res.piezas - res.deseadoPiezas)}</td><td></td><td class="num">${dinero(res.valor)}</td><td class="num">${dinero(res.faltanteCosto)}</td><td colspan="2"></td></tr></tfoot>
-    </table></div><p class="tenue" style="margin-top:8px">Toca un renglón para editar costo, deseado o datos del artículo.</p>`
+    </table></div><p class="tenue" style="margin-top:8px">Toca un renglón para editar costo, deseado o datos del artículo. Toca la foto para verla en grande o cambiarla.</p>`
         : '<div class="tarjeta vacio"><b>Nada con estos filtros</b>Prueba con otra categoría o búsqueda.</div>'
     }
     ${filtros.categoria === 'uniforme' ? '' : htmlRegistroGafetes()}`
+  cargarMinis()
+}
+
+// ---------- Foto del uniforme ----------
+
+// Miniatura junto al nombre; sin foto, un botón para subirla.
+function htmlFoto(a) {
+  if (a.categoria !== 'uniforme') return ''
+  const id = fotoDeGrupo(a.grupo)
+  const nombre = h(nombreArticulo(a))
+  if (!id) return `<button class="foto-mini vacia" type="button" data-accion="subir-foto" data-grupo="${h(a.grupo)}" aria-label="Subir foto de ${nombre}">+ Foto</button>`
+  const lista = miniLista(id)
+  return `<button class="foto-mini" type="button" data-accion="foto" data-grupo="${h(a.grupo)}" aria-label="Ver foto de ${nombre}"><img data-foto="${h(id)}" ${lista ? `src="${h(lista)}"` : ''} alt="" /></button>`
+}
+
+// Pone las miniaturas que faltan conforme se descargan (la tabla puede haberse vuelto a pintar mientras tanto).
+function cargarMinis() {
+  const faltan = new Set([...raiz.querySelectorAll('img[data-foto]:not([src])')].map((i) => i.dataset.foto))
+  for (const id of faltan) {
+    leerMini(id)
+      .then((imagen) => {
+        if (!imagen) return
+        for (const i of raiz.querySelectorAll('img[data-foto]:not([src])')) if (i.dataset.foto === id) i.src = imagen
+      })
+      .catch((e) => console.error('No se pudo cargar una foto', e))
+  }
+}
+
+let selectorFoto = null
+function elegirFoto(grupo, alTerminar) {
+  selectorFoto?.remove()
+  selectorFoto = document.createElement('input')
+  selectorFoto.type = 'file'
+  selectorFoto.accept = 'image/*'
+  selectorFoto.id = 'selector-foto'
+  selectorFoto.hidden = true
+  selectorFoto.onchange = async () => {
+    const archivo = selectorFoto.files?.[0]
+    if (!archivo) return
+    toast('Subiendo foto…')
+    try {
+      await guardarFoto(grupo, archivo)
+      toast('Foto guardada')
+      alTerminar?.()
+    } catch (e) {
+      console.error(e)
+      toast(e?.code ? mensajeError(e) : e.message, true)
+    }
+  }
+  document.body.appendChild(selectorFoto)
+  selectorFoto.click()
+}
+
+function dialogoFoto(grupo) {
+  const a = estado.articulos.find((x) => x.grupo === grupo)
+  const id = fotoDeGrupo(grupo)
+  if (!a || !id) return
+  abrirDialogo({
+    titulo: nombreArticulo(a),
+    subtitulo: 'La misma foto se usa para todas las tallas.',
+    cuerpo: `<div class="foto-grande"><img alt="Foto de ${h(nombreArticulo(a))}" ${miniLista(id) ? `src="${h(miniLista(id))}"` : ''} /></div>`,
+    pie: `<button class="btn btn-texto btn-peligro" type="button" id="quitar-foto" style="margin-right:auto">Quitar foto</button>
+      <button class="btn" type="button" data-cerrar>Cerrar</button><button class="btn btn-primario" type="button" id="cambiar-foto">Cambiar foto</button>`,
+    alMontar: (dlg) => {
+      leerGrande(id)
+        .then((imagen) => {
+          if (imagen) dlg.querySelector('.foto-grande img').src = imagen
+        })
+        .catch((e) => toast(mensajeError(e), true))
+      dlg.querySelector('#cambiar-foto').onclick = () => elegirFoto(grupo, () => dlg.cerrar())
+      dlg.querySelector('#quitar-foto').onclick = async () => {
+        if (!(await confirmar('¿Quitar la foto?', { aceptar: 'Quitar foto', peligro: true, detalle: 'El uniforme y su inventario no cambian.' }))) return
+        try {
+          await quitarFoto(grupo)
+          toast('Foto quitada')
+          dlg.cerrar()
+        } catch (e) {
+          console.error(e)
+          toast(mensajeError(e), true)
+        }
+      }
+    },
+  })
 }
 
 // ---------- Gafetes por colaborador ----------

@@ -15,6 +15,7 @@ import {
   writeBatch,
 } from '../firebase.js'
 import { articuloPorId, estado } from './estado.js'
+import { borrarSinUso, fotoDeGrupo } from './fotos.js'
 import { emparejarArticulos } from './importar.js'
 
 const limpiarNumero = (v) => {
@@ -49,6 +50,7 @@ export async function crearArticulos(base, variantes) {
       actualizadoEn: serverTimestamp(),
     }
     a.grupo = claveGrupo(a)
+    a.fotoId = fotoDeGrupo(a.grupo) // una talla nueva hereda la foto del uniforme
     lote.set(ref, a)
     creados.push({ id: ref.id, ...a })
   }
@@ -72,7 +74,9 @@ export async function actualizarVarios(ids, cambios) {
 }
 
 export async function eliminarArticulo(id) {
+  const fotoId = articuloPorId(id)?.fotoId
   await deleteDoc(doc(db, 'articulos', id))
+  if (fotoId) await borrarSinUso([fotoId], [id])
 }
 
 // Importación desde Excel (ver emparejarArticulos en importar.js para cómo se reconoce cada renglón).
@@ -104,6 +108,7 @@ export async function importarArticulos(filas) {
           real: f.real,
           deseado: f.deseado,
           proveedor: f.proveedor || null,
+          fotoId: fotoDeGrupo(a.grupo),
           activo: true,
           creadoEn: serverTimestamp(),
           actualizadoEn: serverTimestamp(),
@@ -144,10 +149,14 @@ export async function actualizarCostos(costos) {
 // Deja una sola versión de cada uniforme repetido. planes: resultado de planearUnion (importar.js).
 export async function unirDuplicados(planes) {
   const operaciones = []
+  const soltados = planes.flatMap((p) => [...p.borrar.map((b) => b.id), ...p.adoptar.map((x) => x.id), ...(p.foto?.articulos ?? [])])
+  const quedan = new Set(planes.flatMap((p) => [p.foto?.id, ...p.adoptar.map((x) => x.datos.fotoId)]))
+  const fotos = soltados.map((id) => articuloPorId(id)?.fotoId).filter((id) => id && !quedan.has(id))
   let borrados = 0
   let movidos = 0
   for (const p of planes) {
     for (const x of p.adoptar) operaciones.push((lote) => lote.update(doc(db, 'articulos', x.id), { ...x.datos, activo: true, actualizadoEn: serverTimestamp() }))
+    for (const id of p.foto?.articulos ?? []) operaciones.push((lote) => lote.update(doc(db, 'articulos', id), { fotoId: p.foto.id, actualizadoEn: serverTimestamp() }))
     for (const s of p.sumar) operaciones.push((lote) => lote.update(doc(db, 'articulos', s.id), { real: increment(s.cantidad), actualizadoEn: serverTimestamp() }))
     for (const b of p.borrar) {
       for (const m of estado.movimientos.filter((x) => x.articuloId === b.id)) {
@@ -163,6 +172,7 @@ export async function unirDuplicados(planes) {
     for (const op of operaciones.slice(i, i + 400)) op(lote)
     await lote.commit()
   }
+  await borrarSinUso(fotos, soltados)
   return { borrados, movidos, adoptados: planes.reduce((s, p) => s + p.adoptar.length, 0) }
 }
 

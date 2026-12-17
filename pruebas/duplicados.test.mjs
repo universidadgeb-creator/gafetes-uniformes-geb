@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { claveGrupo } from '../js/comun.js'
-import { baseModelo, buscarDuplicados, claveFamilia, emparejarArticulos, generoArticulo, planearUnion, versionSugerida } from '../js/admin/importar.js'
+import { baseModelo, buscarDuplicados, claveFamilia, emparejarArticulos, fotosHuerfanas, generoArticulo, planearUnion, versionSugerida } from '../js/admin/importar.js'
 
 const art = (id, datos) => {
   const a = { id, categoria: 'uniforme', unidad: 'Todas', activo: true, real: 5, deseado: 8, costo: 200, ...datos }
@@ -70,4 +70,23 @@ test('importar: no junta artículos con color o unidad distintos', () => {
   const [r2] = emparejarArticulos([{ categoria: 'uniforme', tipo: 'Polo', nombre: 'Polo', color: 'Azul', unidad: 'Vivo 47', talla: 'M' }], [existente])
   assert.equal(r1.existente, null)
   assert.equal(r2.existente, null)
+})
+
+test('fotos: al unir se conserva la de la versión elegida o, si no tiene, la de otra versión', () => {
+  const conFoto = v1.map((a) => ({ ...a, fotoId: 'f1' }))
+  const [d] = buscarDuplicados([...conFoto, ...v2, ...v3])
+  const hereda = planearUnion(d, v3[0].grupo)
+  assert.deepEqual(hereda.foto, { id: 'f1', articulos: ['v3-M', 'v3-XL'] })
+  assert.equal(hereda.adoptar[0].datos.fotoId, 'f1', 'la talla que se pasa queda con la misma foto')
+  const [d2] = buscarDuplicados([...conFoto, ...v3.map((a) => ({ ...a, fotoId: 'f3' }))])
+  const propia = planearUnion(d2, v3[0].grupo)
+  assert.equal(propia.foto, null, 'ya tenía foto: no cambia')
+  assert.equal(propia.adoptar[0].datos.fotoId, 'f3')
+})
+
+test('fotos: solo se borra la que ya no usa ningún artículo', () => {
+  const arts = [{ id: 'a', fotoId: 'f1' }, { id: 'b', fotoId: 'f1' }, { id: 'c', fotoId: 'f2' }, { id: 'd' }]
+  assert.deepEqual(fotosHuerfanas(arts, ['f1'], ['a']), [], 'b todavía la usa')
+  assert.deepEqual(fotosHuerfanas(arts, ['f1', 'f1', null], ['a', 'b']), ['f1'])
+  assert.deepEqual(fotosHuerfanas(arts, ['f2'], []), [])
 })
